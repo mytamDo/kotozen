@@ -32,8 +32,10 @@ function displayAnswer(item: VocabItem): string {
 export function buildQuizQuestion(params: {
   topicItems: VocabItem[];
   allItems: VocabItem[];
+  excludeIds?: string[];
 }): QuizQuestion {
-  const { topicItems, allItems } = params;
+  const { topicItems, allItems, excludeIds = [] } = params;
+  const excludedIds = new Set(excludeIds);
   if (allItems.length < 4) {
     throw new Error("Tổng số từ trong app phải >= 4 mới làm quiz được.");
   }
@@ -41,22 +43,56 @@ export function buildQuizQuestion(params: {
     throw new Error("Chủ đề này chưa có từ nào để làm quiz.");
   }
 
-  const correct = pickRandom(topicItems);
+  const preferredTopicItems = topicItems.filter(
+    (item) => !excludedIds.has(item.id),
+  );
+  const correctPool =
+    preferredTopicItems.length > 0 ? preferredTopicItems : topicItems;
+  const correct = pickRandom(correctPool);
 
-  const wrongPoolSameTopic = topicItems.filter((x) => x.id !== correct.id);
-  const wrongPoolOtherTopics = allItems.filter((x) => x.id !== correct.id && x.topicCode !== correct.topicCode);
+  const preferredWrongPoolSameTopic = topicItems.filter(
+    (x) => x.id !== correct.id && !excludedIds.has(x.id),
+  );
+  const preferredWrongPoolOtherTopics = allItems.filter(
+    (x) =>
+      x.id !== correct.id &&
+      x.topicCode !== correct.topicCode &&
+      !excludedIds.has(x.id),
+  );
+  const fallbackWrongPoolSameTopic = topicItems.filter(
+    (x) => x.id !== correct.id,
+  );
+  const fallbackWrongPoolOtherTopics = allItems.filter(
+    (x) => x.id !== correct.id && x.topicCode !== correct.topicCode,
+  );
 
   const wrongs: VocabItem[] = [];
 
-  const sameTopicShuffled = shuffle(wrongPoolSameTopic);
+  const sameTopicShuffled = shuffle(preferredWrongPoolSameTopic);
   for (const w of sameTopicShuffled) {
     if (wrongs.length >= 3) break;
     wrongs.push(w);
   }
 
   if (wrongs.length < 3) {
-    const otherShuffled = shuffle(wrongPoolOtherTopics);
+    const otherShuffled = shuffle(preferredWrongPoolOtherTopics);
     for (const w of otherShuffled) {
+      if (wrongs.length >= 3) break;
+      if (!wrongs.some((x) => x.id === w.id)) wrongs.push(w);
+    }
+  }
+
+  if (wrongs.length < 3) {
+    const sameTopicFallbackShuffled = shuffle(fallbackWrongPoolSameTopic);
+    for (const w of sameTopicFallbackShuffled) {
+      if (wrongs.length >= 3) break;
+      if (!wrongs.some((x) => x.id === w.id)) wrongs.push(w);
+    }
+  }
+
+  if (wrongs.length < 3) {
+    const otherFallbackShuffled = shuffle(fallbackWrongPoolOtherTopics);
+    for (const w of otherFallbackShuffled) {
       if (wrongs.length >= 3) break;
       if (!wrongs.some((x) => x.id === w.id)) wrongs.push(w);
     }
@@ -64,7 +100,11 @@ export function buildQuizQuestion(params: {
 
   // If still not enough (edge case: lots of duplicate IDs), fallback to any remaining.
   if (wrongs.length < 3) {
-    const remaining = shuffle(allItems.filter((x) => x.id !== correct.id && !wrongs.some((w) => w.id === x.id)));
+    const remaining = shuffle(
+      allItems.filter(
+        (x) => x.id !== correct.id && !wrongs.some((w) => w.id === x.id),
+      ),
+    );
     for (const w of remaining) {
       if (wrongs.length >= 3) break;
       wrongs.push(w);
@@ -86,4 +126,3 @@ export function buildQuizQuestion(params: {
     options,
   };
 }
-

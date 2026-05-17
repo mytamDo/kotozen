@@ -1,5 +1,5 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -36,9 +36,11 @@ export function QuizScreen({ navigation, route }: Props) {
   const [items, setItems] = useState<QuizItem[]>([]);
 
   const TOTAL_QUESTIONS = Math.min(12, Math.max(5, topicItems.length));
+  const didInitRef = useRef(false);
 
   useEffect(() => {
-    // Build a fixed question set so "Câu trước" works.
+    // Khóa cơ chế tạo câu hỏi để tránh re-render trùng lặp khi chạy setKnown
+    if (didInitRef.current) return;
     try {
       const next: QuizItem[] = [];
       for (let i = 0; i < TOTAL_QUESTIONS; i++) {
@@ -47,6 +49,7 @@ export function QuizScreen({ navigation, route }: Props) {
       }
       setItems(next);
       setQuestionIndex(0);
+      didInitRef.current = true;
     } catch (e) {
       setItems([
         {
@@ -206,54 +209,57 @@ export function QuizScreen({ navigation, route }: Props) {
           </Text>
         )}
 
-        <View style={{ flex: 1 }} />
-
-        <View style={styles.navRow}>
-          <View style={{ flex: 1 }}>
-            <PrimaryButton
-              title="Câu trước"
-              size="sm"
-              variant="ghost"
-              disabled={questionIndex === 0}
-              onPress={() => setQuestionIndex((i) => Math.max(0, i - 1))}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <PrimaryButton
-              title="Chọn lại"
-              size="sm"
-              variant="ghost"
-              disabled={answerState.status === "idle"}
-              onPress={() =>
-                setItems((prev) =>
-                  prev.map((it, idx) =>
-                    idx === questionIndex && it.ok
-                      ? { ...it, a: { status: "idle" } }
-                      : it,
-                  ),
-                )
-              }
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <PrimaryButton
-              title={isLast ? "Hoàn tất" : "Câu sau"}
-              size="sm"
-              onPress={() => {
-                if (answerState.status === "idle") {
-                  Alert.alert(
-                    "Chưa chọn đáp án",
-                    "Hãy chọn một đáp án, hoặc bấm “Chọn lại” nếu cần.",
-                  );
-                  return;
+        {/* Khung chứa cụm điều hướng tự động căn giữa dọc khoảng trống còn lại */}
+        <View style={styles.centeredNavWrapper}>
+          <View style={styles.navRow}>
+            <View style={{ flex: 1 }}>
+              <PrimaryButton
+                title="Câu trước"
+                size="sm"
+                variant="ghost"
+                disabled={questionIndex === 0}
+                onPress={() => setQuestionIndex((i) => Math.max(0, i - 1))}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <PrimaryButton
+                title="Chọn lại"
+                size="sm"
+                variant="ghost"
+                disabled={answerState.status === "idle"}
+                onPress={() =>
+                  setItems((prev) =>
+                    prev.map((it, idx) =>
+                      idx === questionIndex && it.ok
+                        ? { ...it, a: { status: "idle" } }
+                        : it,
+                    ),
+                  )
                 }
-                if (answerState.status === "correct")
-                  setKnown(current.q.correctId, true);
-                if (isLast) finish();
-                else
-                  setQuestionIndex((i) => Math.min(TOTAL_QUESTIONS - 1, i + 1));
-              }}
-            />
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <PrimaryButton
+                title={isLast ? "Hoàn tất" : "Câu sau"}
+                size="sm"
+                onPress={() => {
+                  if (answerState.status === "idle") {
+                    Alert.alert(
+                      "Chưa chọn đáp án",
+                      "Hãy chọn một đáp án, hoặc bấm “Chọn lại” nếu cần.",
+                    );
+                    return;
+                  }
+                  if (answerState.status === "correct")
+                    setKnown(current.q.correctId, true);
+                  if (isLast) finish();
+                  else
+                    setQuestionIndex((i) =>
+                      Math.min(TOTAL_QUESTIONS - 1, i + 1),
+                    );
+                }}
+              />
+            </View>
           </View>
         </View>
       </View>
@@ -315,11 +321,12 @@ const styles = StyleSheet.create({
   score: { fontSize: 14, fontWeight: "900" },
   promptLabel: { fontSize: 12, fontWeight: "900", letterSpacing: 0.2 },
   prompt: { marginTop: 8, fontSize: 22, fontWeight: "900" },
-  options: { gap: 10 },
-  option: { borderWidth: 1, paddingVertical: 14, paddingHorizontal: 12 },
+  options: { gap: 16 }, // Tăng khoảng cách giữa các đáp án từ 10 lên 16
+  option: { borderWidth: 1, paddingVertical: 16, paddingHorizontal: 12 }, // Tăng padding dọc để thoáng chữ
   optionText: { fontSize: 16, fontWeight: "800" },
   helper: { fontSize: 13, marginTop: 6 },
-  navRow: { flexDirection: "row", gap: 10, paddingBottom: 6 },
+  centeredNavWrapper: { flex: 1, justifyContent: "center" }, // Cấu trúc container mới giúp căn giữa dọc tự động
+  navRow: { flexDirection: "row", gap: 10 },
   title: { fontSize: 16, fontWeight: "900" },
   desc: { marginTop: 6, fontSize: 14, lineHeight: 20 },
   backBtn: {

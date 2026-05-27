@@ -1,13 +1,25 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type { TopicGroup, TopicSummary, VocabItem } from "../types/data";
 import { importDataFromCSV } from "../utils/csv";
 import { STORAGE_KEYS } from "../utils/storage";
 
+const STORAGE_KEYS_QUIZ_CORRECT = "@kotozen_quizCorrect";
+const STORAGE_KEYS_QUIZ_WRONG = "@kotozen_quizWrong";
+
 type DataState = {
   vocab: VocabItem[];
   knownIds: Record<string, true>;
+  quizCorrectIds: Record<string, true>;
+  quizWrongIds: Record<string, true>;
   groups: TopicGroup[];
   topicNames: Record<string, string>;
   topicMeta: Record<string, { createdAt: number; updatedAt: number }>;
@@ -19,6 +31,7 @@ type DataActions = {
   importAppendFromCSV: (csvString: string) => void;
   clearAll: () => void;
   setKnown: (id: string, known: boolean) => void;
+  setQuizResult: (id: string, isCorrect: boolean) => void;
   resetTopicProgress: (topicCode: string) => void;
   createGroup: (name: string) => void;
   renameGroup: (groupId: string, name: string) => void;
@@ -30,7 +43,11 @@ type DataActions = {
 type DataSelectors = {
   topics: TopicSummary[];
   getItemsByTopic: (topicCode: string) => VocabItem[];
-  getKnownCountByTopic: (topicCode: string) => { known: number; total: number; progress: number };
+  getKnownCountByTopic: (topicCode: string) => {
+    known: number;
+    total: number;
+    progress: number;
+  };
   getTopicDisplayName: (topicCode: string) => string;
   getGroupForTopic: (topicCode: string) => TopicGroup | null;
   isKnown: (id: string) => boolean;
@@ -55,9 +72,15 @@ function uniqueByTopicAndId(items: VocabItem[]): VocabItem[] {
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [vocab, setVocab] = useState<VocabItem[]>([]);
   const [knownIds, setKnownIds] = useState<Record<string, true>>({});
+  const [quizCorrectIds, setQuizCorrectIds] = useState<Record<string, true>>(
+    {},
+  );
+  const [quizWrongIds, setQuizWrongIds] = useState<Record<string, true>>({});
   const [groups, setGroups] = useState<TopicGroup[]>([]);
   const [topicNames, setTopicNames] = useState<Record<string, string>>({});
-  const [topicMeta, setTopicMeta] = useState<Record<string, { createdAt: number; updatedAt: number }>>({});
+  const [topicMeta, setTopicMeta] = useState<
+    Record<string, { createdAt: number; updatedAt: number }>
+  >({});
   const [hydrated, setHydrated] = useState(false);
   const didHydrateRef = useRef(false);
 
@@ -65,9 +88,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
     (async () => {
       try {
-        const [vocabRaw, progressRaw, groupsRaw, topicNamesRaw, topicMetaRaw] = await Promise.all([
+        const [
+          vocabRaw,
+          progressRaw,
+          qcRaw,
+          qwRaw,
+          groupsRaw,
+          topicNamesRaw,
+          topicMetaRaw,
+        ] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEYS.vocab),
           AsyncStorage.getItem(STORAGE_KEYS.progress),
+          AsyncStorage.getItem(STORAGE_KEYS_QUIZ_CORRECT),
+          AsyncStorage.getItem(STORAGE_KEYS_QUIZ_WRONG),
           AsyncStorage.getItem(STORAGE_KEYS.groups),
           AsyncStorage.getItem(STORAGE_KEYS.topicNames),
           AsyncStorage.getItem(STORAGE_KEYS.topicMeta),
@@ -82,17 +115,30 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(progressRaw) as Record<string, true>;
           if (parsed && typeof parsed === "object") setKnownIds(parsed);
         }
+        if (qcRaw) {
+          const parsed = JSON.parse(qcRaw) as Record<string, true>;
+          if (parsed && typeof parsed === "object") setQuizCorrectIds(parsed);
+        }
+        if (qwRaw) {
+          const parsed = JSON.parse(qwRaw) as Record<string, true>;
+          if (parsed && typeof parsed === "object") setQuizWrongIds(parsed);
+        }
         if (groupsRaw) {
           const parsed = JSON.parse(groupsRaw) as TopicGroup[];
           if (Array.isArray(parsed)) setGroups(sanitizeGroups(parsed));
         }
         if (topicNamesRaw) {
           const parsed = JSON.parse(topicNamesRaw) as Record<string, string>;
-          if (parsed && typeof parsed === "object") setTopicNames(sanitizeTopicNames(parsed));
+          if (parsed && typeof parsed === "object")
+            setTopicNames(sanitizeTopicNames(parsed));
         }
         if (topicMetaRaw) {
-          const parsed = JSON.parse(topicMetaRaw) as Record<string, { createdAt: number; updatedAt: number }>;
-          if (parsed && typeof parsed === "object") setTopicMeta(sanitizeTopicMeta(parsed));
+          const parsed = JSON.parse(topicMetaRaw) as Record<
+            string,
+            { createdAt: number; updatedAt: number }
+          >;
+          if (parsed && typeof parsed === "object")
+            setTopicMeta(sanitizeTopicMeta(parsed));
         }
       } finally {
         if (mounted) {
@@ -108,38 +154,58 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!didHydrateRef.current) return;
-    AsyncStorage.setItem(STORAGE_KEYS.vocab, JSON.stringify(vocab)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEYS.vocab, JSON.stringify(vocab)).catch(
+      () => {},
+    );
   }, [vocab]);
-
   useEffect(() => {
     if (!didHydrateRef.current) return;
-    AsyncStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(knownIds)).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(knownIds)).catch(
+      () => {},
+    );
   }, [knownIds]);
-
   useEffect(() => {
     if (!didHydrateRef.current) return;
-    AsyncStorage.setItem(STORAGE_KEYS.groups, JSON.stringify(groups)).catch(() => {});
+    AsyncStorage.setItem(
+      STORAGE_KEYS_QUIZ_CORRECT,
+      JSON.stringify(quizCorrectIds),
+    ).catch(() => {});
+  }, [quizCorrectIds]);
+  useEffect(() => {
+    if (!didHydrateRef.current) return;
+    AsyncStorage.setItem(
+      STORAGE_KEYS_QUIZ_WRONG,
+      JSON.stringify(quizWrongIds),
+    ).catch(() => {});
+  }, [quizWrongIds]);
+  useEffect(() => {
+    if (!didHydrateRef.current) return;
+    AsyncStorage.setItem(STORAGE_KEYS.groups, JSON.stringify(groups)).catch(
+      () => {},
+    );
   }, [groups]);
-
   useEffect(() => {
     if (!didHydrateRef.current) return;
-    AsyncStorage.setItem(STORAGE_KEYS.topicNames, JSON.stringify(topicNames)).catch(() => {});
+    AsyncStorage.setItem(
+      STORAGE_KEYS.topicNames,
+      JSON.stringify(topicNames),
+    ).catch(() => {});
   }, [topicNames]);
-
   useEffect(() => {
     if (!didHydrateRef.current) return;
-    AsyncStorage.setItem(STORAGE_KEYS.topicMeta, JSON.stringify(topicMeta)).catch(() => {});
+    AsyncStorage.setItem(
+      STORAGE_KEYS.topicMeta,
+      JSON.stringify(topicMeta),
+    ).catch(() => {});
   }, [topicMeta]);
 
-  const getItemsByTopic = (topicCode: string) => vocab.filter((v) => v.topicCode === topicCode);
-
+  const getItemsByTopic = (topicCode: string) =>
+    vocab.filter((v) => v.topicCode === topicCode);
   const isKnown = (id: string) => Boolean(knownIds[id]);
-
   const getTopicDisplayName = (topicCode: string) => {
     const name = topicNames[topicCode];
     return name && name.trim().length > 0 ? name.trim() : topicCode;
   };
-
   const getGroupForTopic = (topicCode: string) => {
     for (const g of groups) {
       if (g.topicCodes.includes(topicCode)) return g;
@@ -151,7 +217,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const items = getItemsByTopic(topicCode);
     const total = items.length;
     const known = items.reduce((acc, it) => acc + (knownIds[it.id] ? 1 : 0), 0);
-    const progress = total > 0 ? known / total : 0;
+    const correctQ = items.reduce(
+      (acc, it) => acc + (quizCorrectIds[it.id] ? 1 : 0),
+      0,
+    );
+    const progress =
+      total > 0 ? (known / total) * 0.5 + (correctQ / total) * 0.5 : 0;
     return { known, total, progress };
   };
 
@@ -165,9 +236,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const out: TopicSummary[] = [];
     for (const [topicCode, items] of byTopic.entries()) {
       const total = items.length;
-      const known = items.reduce((acc, it) => acc + (knownIds[it.id] ? 1 : 0), 0);
+      const known = items.reduce(
+        (acc, it) => acc + (knownIds[it.id] ? 1 : 0),
+        0,
+      );
+      const correctQ = items.reduce(
+        (acc, it) => acc + (quizCorrectIds[it.id] ? 1 : 0),
+        0,
+      );
+
       const name = topicNames[topicCode];
-      const displayName = name && name.trim().length > 0 ? name.trim() : topicCode;
+      const displayName =
+        name && name.trim().length > 0 ? name.trim() : topicCode;
       const meta = topicMeta[topicCode];
       const fallback = Date.now();
       out.push({
@@ -175,14 +255,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         displayName,
         total,
         known,
-        progress: total > 0 ? known / total : 0,
+        progress:
+          total > 0 ? (known / total) * 0.5 + (correctQ / total) * 0.5 : 0,
         createdAt: meta?.createdAt ?? fallback,
         updatedAt: meta?.updatedAt ?? fallback,
       });
     }
     out.sort((a, b) => a.displayName.localeCompare(b.displayName));
     return out;
-  }, [vocab, knownIds, topicNames, topicMeta]);
+  }, [vocab, knownIds, quizCorrectIds, topicNames, topicMeta]);
 
   const setKnown = (id: string, known: boolean) => {
     setKnownIds((prev) => {
@@ -193,9 +274,37 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const setQuizResult = (id: string, isCorrect: boolean) => {
+    if (isCorrect) {
+      setQuizCorrectIds((prev) => ({ ...prev, [id]: true }));
+      setQuizWrongIds((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    } else {
+      setQuizWrongIds((prev) => ({ ...prev, [id]: true }));
+      setQuizCorrectIds((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
+  };
+
   const resetTopicProgress = (topicCode: string) => {
     const ids = getItemsByTopic(topicCode).map((x) => x.id);
     setKnownIds((prev) => {
+      const next = { ...prev };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+    setQuizWrongIds((prev) => {
+      const next = { ...prev };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+    setQuizCorrectIds((prev) => {
       const next = { ...prev };
       for (const id of ids) delete next[id];
       return next;
@@ -207,30 +316,37 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (!trimmed) return;
     setGroups((prev) => [
       ...prev,
-      { id: `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, name: trimmed, topicCodes: [] },
+      {
+        id: `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        name: trimmed,
+        topicCodes: [],
+      },
     ]);
   };
-
   const renameGroup = (groupId: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)));
+    setGroups((prev) =>
+      prev.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)),
+    );
   };
-
   const deleteGroup = (groupId: string) => {
     setGroups((prev) => prev.filter((g) => g.id !== groupId));
   };
-
   const setTopicGroup = (topicCode: string, groupId: string | null) => {
     setGroups((prev) => {
-      const removed = prev.map((g) => ({ ...g, topicCodes: g.topicCodes.filter((c) => c !== topicCode) }));
+      const removed = prev.map((g) => ({
+        ...g,
+        topicCodes: g.topicCodes.filter((c) => c !== topicCode),
+      }));
       if (!groupId) return removed;
       return removed.map((g) =>
-        g.id === groupId ? { ...g, topicCodes: [...g.topicCodes, topicCode] } : g
+        g.id === groupId
+          ? { ...g, topicCodes: [...g.topicCodes, topicCode] }
+          : g,
       );
     });
   };
-
   const renameTopic = (topicCode: string, displayName: string) => {
     const trimmed = displayName.trim();
     setTopicNames((prev) => {
@@ -248,12 +364,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const clearAll = () => {
     setVocab([]);
     setKnownIds({});
+    setQuizCorrectIds({});
+    setQuizWrongIds({});
     setGroups([]);
     setTopicNames({});
     setTopicMeta({});
     AsyncStorage.multiRemove([
       STORAGE_KEYS.vocab,
       STORAGE_KEYS.progress,
+      STORAGE_KEYS_QUIZ_CORRECT,
+      STORAGE_KEYS_QUIZ_WRONG,
       STORAGE_KEYS.groups,
       STORAGE_KEYS.topicNames,
       STORAGE_KEYS.topicMeta,
@@ -265,10 +385,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const nextVocab = uniqueByTopicAndId(items);
     setVocab(nextVocab);
     setKnownIds({});
-    setGroups([]); // fresh import => no groups
+    setQuizCorrectIds({});
+    setQuizWrongIds({});
+    setGroups([]);
     setTopicMeta(buildTopicMetaForOverwrite(nextVocab));
   };
-
   const importAppendFromCSV = (csvString: string) => {
     const { items } = importDataFromCSV(csvString);
     setVocab((prev) => uniqueByTopicAndId([...prev, ...items]));
@@ -279,6 +400,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const value: DataContextValue = {
     vocab,
     knownIds,
+    quizCorrectIds,
+    quizWrongIds,
     groups,
     topicNames,
     topicMeta,
@@ -293,6 +416,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     importAppendFromCSV,
     clearAll,
     setKnown,
+    setQuizResult,
     resetTopicProgress,
     createGroup,
     renameGroup,
@@ -310,6 +434,7 @@ export function useData() {
   return ctx;
 }
 
+// Helpers giữ nguyên
 function sanitizeGroups(input: TopicGroup[]): TopicGroup[] {
   const out: TopicGroup[] = [];
   const seenIds = new Set<string>();
@@ -320,14 +445,21 @@ function sanitizeGroups(input: TopicGroup[]): TopicGroup[] {
     if (!id || !name || seenIds.has(id)) continue;
     seenIds.add(id);
     const topicCodes = Array.isArray(g.topicCodes)
-      ? Array.from(new Set(g.topicCodes.filter((c) => typeof c === "string" && c.trim()).map((c) => c.trim())))
+      ? Array.from(
+          new Set(
+            g.topicCodes
+              .filter((c) => typeof c === "string" && c.trim())
+              .map((c) => c.trim()),
+          ),
+        )
       : [];
     out.push({ id, name, topicCodes });
   }
   return out;
 }
-
-function sanitizeTopicNames(input: Record<string, string>): Record<string, string> {
+function sanitizeTopicNames(
+  input: Record<string, string>,
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(input)) {
     if (typeof k !== "string") continue;
@@ -338,9 +470,8 @@ function sanitizeTopicNames(input: Record<string, string>): Record<string, strin
   }
   return out;
 }
-
 function sanitizeTopicMeta(
-  input: Record<string, { createdAt: number; updatedAt: number }>
+  input: Record<string, { createdAt: number; updatedAt: number }>,
 ): Record<string, { createdAt: number; updatedAt: number }> {
   const out: Record<string, { createdAt: number; updatedAt: number }> = {};
   for (const [k, v] of Object.entries(input)) {
@@ -353,7 +484,6 @@ function sanitizeTopicMeta(
   }
   return out;
 }
-
 function buildTopicMetaForOverwrite(vocab: VocabItem[]) {
   const now = Date.now();
   const codes = Array.from(new Set(vocab.map((v) => v.topicCode)));
@@ -361,10 +491,9 @@ function buildTopicMetaForOverwrite(vocab: VocabItem[]) {
   for (const c of codes) out[c] = { createdAt: now, updatedAt: now };
   return out;
 }
-
 function upsertTopics(
   prev: Record<string, { createdAt: number; updatedAt: number }>,
-  topicCodes: string[]
+  topicCodes: string[],
 ) {
   const now = Date.now();
   const next = { ...prev };
@@ -375,10 +504,9 @@ function upsertTopics(
   }
   return next;
 }
-
 function bumpTopicUpdatedAt(
   prev: Record<string, { createdAt: number; updatedAt: number }>,
-  topicCodes: string[]
+  topicCodes: string[],
 ) {
   const now = Date.now();
   const next = { ...prev };
@@ -389,4 +517,3 @@ function bumpTopicUpdatedAt(
   }
   return next;
 }
-

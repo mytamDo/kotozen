@@ -6,7 +6,6 @@ import {
   Dimensions,
   Easing,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -23,25 +22,39 @@ type Props = NativeStackScreenProps<RootStackParamList, "Flashcard">;
 
 const { width: SCREEN_W } = Dimensions.get("window");
 const CARD_W = Math.min(360, SCREEN_W - 32);
-// Dẹp bỏ chiều cao CARD_H cố định để thẻ tự động co giãn theo nội dung
+// Cho phép thẻ dài hơn chiều ngang (tỷ lệ 1 : 1.3) để chứa chữ thoải mái hơn trước khi co nhỏ
+const CARD_H = CARD_W * 1.3;
 
 export function FlashcardScreen({ navigation, route }: Props) {
   const { topicCode } = route.params;
-  const { getItemsByTopic, setKnown, isKnown } = useData();
+  const mode = (route.params as any)?.mode;
+  const { getItemsByTopic, setKnown, isKnown, knownIds, getTopicDisplayName } =
+    useData();
   const theme = useTheme();
-  const items = useMemo(
-    () => getItemsByTopic(topicCode),
-    [getItemsByTopic, topicCode],
-  );
+
+  const initialKnownIds = useRef(knownIds).current;
+  const topicName = getTopicDisplayName(topicCode);
+
+  const items = useMemo(() => {
+    const all = getItemsByTopic(topicCode);
+    if (mode === "unlearned") {
+      return all.filter((it) => !initialKnownIds[it.id]);
+    }
+    if (mode === "learned") {
+      return all.filter((it) => initialKnownIds[it.id]);
+    }
+    return all;
+  }, [getItemsByTopic, topicCode, mode, initialKnownIds]);
 
   const [index, setIndex] = useState(0);
   const current = items[index];
 
-  const flip = useRef(new Animated.Value(0)).current; // 0..180
+  const flip = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     flip.setValue(0);
     setIndex(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topicCode]);
 
   useEffect(() => {
@@ -73,15 +86,31 @@ export function FlashcardScreen({ navigation, route }: Props) {
     if (!current) return;
     setKnown(current.id, known);
     if (index + 1 >= items.length) {
-      Alert.alert("Hoàn thành", "Bạn đã xem hết flashcard trong chủ đề này.", [
-        { text: "OK", onPress: () => navigation.goBack() },
-      ]);
+      Alert.alert(
+        "Hoàn thành",
+        "Bạn đã xem hết flashcard trong danh sách này.",
+        [{ text: "OK", onPress: () => navigation.goBack() }],
+      );
       return;
     }
     setIndex((i) => i + 1);
   };
 
+  const onPrev = () => {
+    setIndex((i) => Math.max(0, i - 1));
+  };
+
   if (!items.length) {
+    let emptyTitle = "Chủ đề chưa có từ";
+    let emptyDesc = "Hãy import dữ liệu trước.";
+    if (mode === "unlearned") {
+      emptyTitle = "Tuyệt vời!";
+      emptyDesc = "Chủ đề này không còn từ nào chưa thuộc.";
+    } else if (mode === "learned") {
+      emptyTitle = "Rất tiếc";
+      emptyDesc = "Bạn chưa thuộc từ nào trong chủ đề này để ôn tập.";
+    }
+
     return (
       <SafeAreaView
         style={[styles.safe, { backgroundColor: theme.colors.background }]}
@@ -95,11 +124,17 @@ export function FlashcardScreen({ navigation, route }: Props) {
         >
           <Card>
             <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>
-              Chủ đề chưa có từ
+              {emptyTitle}
             </Text>
             <Text style={[styles.emptyDesc, { color: theme.colors.subtext }]}>
-              Hãy import dữ liệu trước.
+              {emptyDesc}
             </Text>
+            <View style={{ height: 16 }} />
+            <PrimaryButton
+              title="Quay lại"
+              variant="ghost"
+              onPress={() => navigation.goBack()}
+            />
           </Card>
         </View>
       </SafeAreaView>
@@ -114,6 +149,16 @@ export function FlashcardScreen({ navigation, route }: Props) {
       <View
         style={[styles.container, { backgroundColor: theme.colors.background }]}
       >
+        {/* TIÊU ĐỀ TRANG & TÊN CHỦ ĐỀ */}
+        <View style={styles.pageHeader}>
+          <Text style={[styles.pageTitle, { color: theme.colors.text }]}>
+            Flashcard
+          </Text>
+          <Text style={[styles.pageSubtitle, { color: theme.colors.primary }]}>
+            {topicName}
+          </Text>
+        </View>
+
         <View style={styles.topRow}>
           <Text style={[styles.counter, { color: theme.colors.text }]}>
             {index + 1}/{items.length}
@@ -145,10 +190,10 @@ export function FlashcardScreen({ navigation, route }: Props) {
           </Text>
         </View>
 
-        <View style={{ height: 16 }} />
+        <View style={{ height: 20 }} />
 
         <Pressable onPress={toggleFlip} style={{ alignItems: "center" }}>
-          <View style={{ width: CARD_W }}>
+          <View style={{ width: CARD_W, height: CARD_H }}>
             <Animated.View
               style={[
                 styles.cardFace,
@@ -160,21 +205,27 @@ export function FlashcardScreen({ navigation, route }: Props) {
                 },
               ]}
             >
-              {/* SỬ DỤNG SCROLLVIEW BÊN TRONG ĐỂ CHỐNG TRÀN CHỮ */}
-              <ScrollView
-                style={{ width: "100%" }}
-                contentContainerStyle={styles.cardContent}
-                showsVerticalScrollIndicator={false}
-              >
-                <Text style={[styles.jp, { color: theme.colors.text }]}>
+              <View style={styles.cardContent}>
+                <Text
+                  style={[styles.jp, { color: theme.colors.text }]}
+                  adjustsFontSizeToFit
+                  numberOfLines={4}
+                  minimumFontScale={0.4}
+                >
                   {current.japanese}
                 </Text>
+
                 {Boolean(current.kanji?.trim()) && (
-                  <Text style={[styles.kanji, { color: theme.colors.text }]}>
+                  <Text
+                    style={[styles.kanji, { color: theme.colors.text }]}
+                    adjustsFontSizeToFit
+                    numberOfLines={3}
+                    minimumFontScale={0.5}
+                  >
                     {current.kanji}
                   </Text>
                 )}
-              </ScrollView>
+              </View>
               <Text style={[styles.tapHint, { color: theme.colors.subtext }]}>
                 Chạm để lật
               </Text>
@@ -192,17 +243,16 @@ export function FlashcardScreen({ navigation, route }: Props) {
                 },
               ]}
             >
-              <ScrollView
-                style={{ width: "100%" }}
-                contentContainerStyle={styles.cardContent}
-                showsVerticalScrollIndicator={false}
-              >
+              <View style={styles.cardContent}>
                 {Boolean(current.romaji?.trim()) && (
                   <Text
                     style={[
                       styles.romaji,
                       { color: theme.isDark ? theme.colors.text : "#E0E0E0" },
                     ]}
+                    adjustsFontSizeToFit
+                    numberOfLines={3}
+                    minimumFontScale={0.5}
                   >
                     {current.romaji}
                   </Text>
@@ -212,10 +262,13 @@ export function FlashcardScreen({ navigation, route }: Props) {
                     styles.vi,
                     { color: theme.isDark ? theme.colors.text : "#E0E0E0" },
                   ]}
+                  adjustsFontSizeToFit
+                  numberOfLines={6}
+                  minimumFontScale={0.4}
                 >
                   {current.vietnamese}
                 </Text>
-              </ScrollView>
+              </View>
               <Text style={[styles.tapHint, { color: theme.colors.subtext }]}>
                 Chạm để lật
               </Text>
@@ -223,20 +276,21 @@ export function FlashcardScreen({ navigation, route }: Props) {
           </View>
         </Pressable>
 
-        {/* Khung chứa cụm 3 nút tự động căn giữa dọc khoảng trống còn lại */}
-        <View style={styles.centeredActionsWrapper}>
+        <View style={styles.bottomNavArea}>
           <View style={styles.actionsRow}>
             <View style={{ flex: 1 }}>
               <PrimaryButton
-                title="Về trước"
+                title="Thẻ trước"
+                size="sm"
                 variant="ghost"
+                onPress={onPrev}
                 disabled={index === 0}
-                onPress={() => setIndex((i) => Math.max(0, i - 1))}
               />
             </View>
             <View style={{ flex: 1 }}>
               <PrimaryButton
                 title="Chưa thuộc"
+                size="sm"
                 variant="danger"
                 onPress={() => onMark(false)}
               />
@@ -244,6 +298,7 @@ export function FlashcardScreen({ navigation, route }: Props) {
             <View style={{ flex: 1 }}>
               <PrimaryButton
                 title="Đã thuộc"
+                size="sm"
                 variant="success"
                 onPress={() => onMark(true)}
               />
@@ -258,6 +313,14 @@ export function FlashcardScreen({ navigation, route }: Props) {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: { flex: 1, padding: 16 },
+  pageHeader: { marginBottom: 16, alignItems: "center" },
+  pageTitle: { fontSize: 24, fontWeight: "900", letterSpacing: 0.5 },
+  pageSubtitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    marginTop: 4,
+    textAlign: "center",
+  },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -273,37 +336,50 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   cardFace: {
-    position: "relative", // Chuyển sang relative để co giãn tự nhiên
+    position: "absolute",
     width: CARD_W,
-    minHeight: 360, // Chiều cao tối thiểu, nhưng có thể dài ra
+    height: CARD_H,
     borderWidth: 1,
-    alignItems: "center",
-    paddingVertical: 32, // Tăng padding dọc để an toàn cho content dài
-    paddingHorizontal: 18,
+    padding: 28,
     backfaceVisibility: "hidden",
   },
-  cardBack: {
-    position: "absolute", // Back face vẫn cần absolute
-    top: 0,
-    bottom: 0,
-  },
+  cardBack: {},
   cardContent: {
-    alignItems: "center",
+    flex: 1,
     justifyContent: "center",
-    flexGrow: 1, // Để content luôn căn giữa khi chữ ngắn
+    alignItems: "center",
+    width: "100%",
+    marginBottom: 20, // Chừa chỗ cho dòng chữ "Chạm để lật"
   },
-  jp: { fontSize: 56, fontWeight: "900", textAlign: "center" },
+  jp: { fontSize: 46, fontWeight: "900", textAlign: "center" },
   kanji: {
-    marginTop: 10,
-    fontSize: 32,
+    marginTop: 12,
+    fontSize: 28,
     fontWeight: "800",
     textAlign: "center",
   },
-  romaji: { fontSize: 24, fontWeight: "800", textAlign: "center" },
-  vi: { marginTop: 10, fontSize: 28, fontWeight: "900", textAlign: "center" },
-  tapHint: { fontSize: 12, marginTop: 18 }, // Đẩy hint xuống dưới cùng ScrollView
-  centeredActionsWrapper: { flex: 1, justifyContent: "center" },
-  actionsRow: { flexDirection: "row", gap: 10 },
-  emptyTitle: { fontSize: 16, fontWeight: "900" },
-  emptyDesc: { marginTop: 6, fontSize: 14 },
+  romaji: {
+    fontSize: 22,
+    fontWeight: "800",
+    textAlign: "center",
+    marginBottom: 12,
+  },
+  vi: { fontSize: 26, fontWeight: "900", textAlign: "center" },
+  tapHint: {
+    position: "absolute",
+    bottom: 14,
+    alignSelf: "center",
+    fontSize: 12,
+  },
+  bottomNavArea: {
+    flex: 1,
+    justifyContent: "center",
+  },
+  actionsRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  emptyTitle: { fontSize: 18, fontWeight: "900" },
+  emptyDesc: { marginTop: 6, fontSize: 14, lineHeight: 22 },
 });

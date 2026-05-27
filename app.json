@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "kotozen",
+    "name": "Kotozen",
     "slug": "kotozen",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png", 
+    "icon": "./assets/images/icon.png",
     "scheme": "kotozen",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -13,13 +13,12 @@
     },
     "android": {
       "adaptiveIcon": {
-
-        "backgroundColor": "#F6F3ED", 
-        "foregroundImage": "./assets/images/icon.png" 
+        "backgroundColor": "#F6F3ED",
+        "foregroundImage": "./assets/images/icon.png"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.joshabar.kotozen"
+      "package": "com.joshAbar.kotozen"
     },
     "web": {
       "output": "single",
@@ -29,12 +28,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash.png", 
-          "imageWidth": 200, 
+          "image": "./assets/images/flash.png",
+          "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#F6F3ED", 
+          "backgroundColor": "#F6F3ED",
           "dark": {
-            "backgroundColor": "#1A3C60" 
+            "backgroundColor": "#121212"
           }
         }
       ]

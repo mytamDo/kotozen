@@ -54,6 +54,9 @@ export function HomeScreen({ navigation }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [selectedGroupId, setSelectedGroupId] = useState<string>("__all__");
 
+  // STATE REVIEW MODE: 0 = Bình thường, 1 = Ôn Lỗi Sai, 2 = Ôn Đã Thuộc
+  const [reviewMode, setReviewMode] = useState<number>(0);
+
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60 * 1000);
     return () => clearInterval(t);
@@ -63,7 +66,7 @@ export function HomeScreen({ navigation }: Props) {
   const countdownDays = daysUntil(targetDate, now);
 
   const grouped = useMemo(() => {
-    const assigned = new Map<string, string>(); // topicCode -> groupId
+    const assigned = new Map<string, string>();
     for (const g of groups)
       for (const code of g.topicCodes) assigned.set(code, g.id);
 
@@ -89,10 +92,38 @@ export function HomeScreen({ navigation }: Props) {
 
     const total = filteredTopics.reduce((acc, t) => acc + t.total, 0);
     const known = filteredTopics.reduce((acc, t) => acc + t.known, 0);
-    const progress = total > 0 ? known / total : 0;
+    const progress =
+      filteredTopics.length > 0
+        ? filteredTopics.reduce((acc, t) => acc + t.progress, 0) /
+          filteredTopics.length
+        : 0;
 
     return { byGroup, ungrouped, filteredTopics, total, known, progress };
   }, [groups, topics, selectedGroupId]);
+
+  // UI Setup cho nút Target dựa theo chế độ
+  const targetColor =
+    reviewMode === 1
+      ? "#FF9800"
+      : reviewMode === 2
+        ? "#4CAF50"
+        : theme.colors.text;
+  const targetBg =
+    reviewMode === 1
+      ? theme.isDark
+        ? "rgba(255,152,0,0.15)"
+        : "#FFF3E0"
+      : reviewMode === 2
+        ? theme.isDark
+          ? "rgba(76,175,80,0.15)"
+          : "#E8F5E9"
+        : theme.colors.surface;
+  const targetBorder =
+    reviewMode === 1
+      ? "#FF9800"
+      : reviewMode === 2
+        ? "#4CAF50"
+        : theme.colors.border;
 
   return (
     <SafeAreaView
@@ -107,11 +138,45 @@ export function HomeScreen({ navigation }: Props) {
             <Text style={[styles.title, { color: theme.colors.text }]}>
               Kotozen
             </Text>
-            <Text style={[styles.subtitle, { color: theme.colors.subtext }]}>
-              {hydrated ? "Chọn một chủ đề để học." : "Đang tải dữ liệu..."}
+            <Text
+              style={[
+                styles.subtitle,
+                {
+                  color:
+                    reviewMode === 1
+                      ? "#FF9800"
+                      : reviewMode === 2
+                        ? "#4CAF50"
+                        : theme.colors.subtext,
+                  fontWeight: reviewMode !== 0 ? "800" : "400",
+                },
+              ]}
+            >
+              {reviewMode === 1
+                ? "🎯 Chế độ ÔN LỖI SAI"
+                : reviewMode === 2
+                  ? "✅ Chế độ ÔN ĐÃ THUỘC"
+                  : hydrated
+                    ? "️️🥋️👊 Chọn chủ đề để học"
+                    : "Đang tải dữ liệu..."}
             </Text>
           </View>
           <View style={styles.headerIcons}>
+            {/* CÔNG TẮC 3 TRẠNG THÁI */}
+            <Pressable
+              onPress={() => setReviewMode((prev) => (prev + 1) % 3)}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                {
+                  backgroundColor: targetBg,
+                  borderColor: targetBorder,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+              accessibilityRole="button"
+            >
+              <Feather name="target" size={18} color={targetColor} />
+            </Pressable>
             <Pressable
               onPress={() => navigation.navigate("Settings")}
               style={({ pressed }) => [
@@ -122,8 +187,6 @@ export function HomeScreen({ navigation }: Props) {
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel="Cài đặt"
             >
               <Feather name="settings" size={18} color={theme.colors.text} />
             </Pressable>
@@ -137,8 +200,6 @@ export function HomeScreen({ navigation }: Props) {
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel="Quản lý nhóm"
             >
               <Feather name="folder" size={18} color={theme.colors.text} />
             </Pressable>
@@ -152,8 +213,6 @@ export function HomeScreen({ navigation }: Props) {
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
-              accessibilityRole="button"
-              accessibilityLabel="Quản lý dữ liệu"
             >
               <Feather name="database" size={18} color={theme.colors.text} />
             </Pressable>
@@ -211,6 +270,16 @@ export function HomeScreen({ navigation }: Props) {
 
                 <View style={{ height: theme.spacing.sm }} />
                 <ProgressBar progress={grouped.progress} height={7} />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: theme.colors.subtext,
+                    marginTop: 4,
+                    textAlign: "right",
+                  }}
+                >
+                  50% FC + 50% Quiz
+                </Text>
               </Card>
 
               {topics.length === 0 ? (
@@ -227,18 +296,17 @@ export function HomeScreen({ navigation }: Props) {
                   </Text>
                 </Card>
               ) : (
-                <>
-                  <View style={{ gap: 12 }}>
-                    {grouped.filteredTopics
-                      .slice()
-                      .sort((a, b) =>
-                        getTopicDisplayName(a.topicCode).localeCompare(
-                          getTopicDisplayName(b.topicCode),
-                        ),
-                      )
-                      .map((t) => (
+                <View style={{ gap: 12 }}>
+                  {grouped.filteredTopics
+                    .slice()
+                    .sort((a, b) =>
+                      getTopicDisplayName(a.topicCode).localeCompare(
+                        getTopicDisplayName(b.topicCode),
+                      ),
+                    )
+                    .map((t) => (
+                      <View key={t.topicCode} style={{ gap: 6 }}>
                         <TopicCard
-                          key={t.topicCode}
                           topic={t}
                           onOpen={() =>
                             navigation.navigate("TopicDetail", {
@@ -256,9 +324,143 @@ export function HomeScreen({ navigation }: Props) {
                             })
                           }
                         />
-                      ))}
-                  </View>
-                </>
+
+                        {/* MODE 1: HỌC TỪ CHƯA THUỘC & CÂU SAI */}
+                        {reviewMode === 1 && (
+                          <View style={styles.reviewBtnRow}>
+                            <Pressable
+                              style={[
+                                styles.miniReviewBtn,
+                                {
+                                  backgroundColor: theme.isDark
+                                    ? "rgba(255,152,0,0.15)"
+                                    : "#FFF3E0",
+                                  borderColor: "#FFB74D",
+                                },
+                              ]}
+                              onPress={() =>
+                                navigation.navigate("Flashcard" as any, {
+                                  topicCode: t.topicCode,
+                                  mode: "unlearned",
+                                })
+                              }
+                            >
+                              <Feather
+                                name="book-open"
+                                size={13}
+                                color="#E65100"
+                              />
+                              <Text
+                                style={[
+                                  styles.miniReviewText,
+                                  { color: "#E65100" },
+                                ]}
+                              >
+                                Từ chưa thuộc
+                              </Text>
+                            </Pressable>
+
+                            <Pressable
+                              style={[
+                                styles.miniReviewBtn,
+                                {
+                                  backgroundColor: theme.isDark
+                                    ? "rgba(244,67,54,0.15)"
+                                    : "#FFEBEE",
+                                  borderColor: "#EF9A9A",
+                                },
+                              ]}
+                              onPress={() =>
+                                navigation.navigate("Quiz" as any, {
+                                  topicCode: t.topicCode,
+                                  mode: "wrong",
+                                })
+                              }
+                            >
+                              <Feather
+                                name="alert-triangle"
+                                size={13}
+                                color="#C62828"
+                              />
+                              <Text
+                                style={[
+                                  styles.miniReviewText,
+                                  { color: "#C62828" },
+                                ]}
+                              >
+                                Câu Quiz sai
+                              </Text>
+                            </Pressable>
+                          </View>
+                        )}
+
+                        {/* MODE 2: ÔN TỪ ĐÃ THUỘC & CÂU ĐÚNG */}
+                        {reviewMode === 2 && (
+                          <View style={styles.reviewBtnRow}>
+                            <Pressable
+                              style={[
+                                styles.miniReviewBtn,
+                                {
+                                  backgroundColor: theme.isDark
+                                    ? "rgba(76,175,80,0.15)"
+                                    : "#E8F5E9",
+                                  borderColor: "#81C784",
+                                },
+                              ]}
+                              onPress={() =>
+                                navigation.navigate("Flashcard" as any, {
+                                  topicCode: t.topicCode,
+                                  mode: "learned",
+                                })
+                              }
+                            >
+                              <Feather
+                                name="check-circle"
+                                size={13}
+                                color="#2E7D32"
+                              />
+                              <Text
+                                style={[
+                                  styles.miniReviewText,
+                                  { color: "#2E7D32" },
+                                ]}
+                              >
+                                Ôn từ đã thuộc
+                              </Text>
+                            </Pressable>
+
+                            <Pressable
+                              style={[
+                                styles.miniReviewBtn,
+                                {
+                                  backgroundColor: theme.isDark
+                                    ? "rgba(76,175,80,0.15)"
+                                    : "#E8F5E9",
+                                  borderColor: "#81C784",
+                                },
+                              ]}
+                              onPress={() =>
+                                navigation.navigate("Quiz" as any, {
+                                  topicCode: t.topicCode,
+                                  mode: "correct",
+                                })
+                              }
+                            >
+                              <Feather name="award" size={13} color="#2E7D32" />
+                              <Text
+                                style={[
+                                  styles.miniReviewText,
+                                  { color: "#2E7D32" },
+                                ]}
+                              >
+                                Ôn Quiz đúng
+                              </Text>
+                            </Pressable>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                </View>
               )}
             </View>
           )}
@@ -274,10 +476,10 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { fontSize: 26, fontWeight: "900", letterSpacing: 0.2 },
   subtitle: { marginTop: 4, fontSize: 13 },
-  headerIcons: { flexDirection: "row", gap: 10 },
+  headerIcons: { flexDirection: "row", gap: 8 },
   iconBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
@@ -295,4 +497,22 @@ const styles = StyleSheet.create({
   jlptHint: { marginTop: 8, fontSize: 12 },
   sectionTitle: { fontSize: 16, fontWeight: "900" },
   sectionDesc: { marginTop: 4, fontSize: 13, lineHeight: 18 },
+
+  reviewBtnRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+  miniReviewBtn: {
+    flex: 1,
+    flexDirection: "row",
+    height: 36,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  miniReviewText: { fontSize: 13, fontWeight: "800" },
 });

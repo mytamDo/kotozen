@@ -389,9 +389,6 @@ export function QuizScreen({ navigation, route }: Props) {
       >
         {/* TIÊU ĐỀ TRANG & TÊN CHỦ ĐỀ */}
         <View style={styles.pageHeader}>
-          <Text style={[styles.pageTitle, { color: theme.colors.text }]}>
-            Luyện tập Quiz
-          </Text>
           <Text style={[styles.pageSubtitle, { color: theme.colors.primary }]}>
             {topicName}
           </Text>
